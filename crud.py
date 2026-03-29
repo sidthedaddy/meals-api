@@ -7,12 +7,33 @@ import math
 from typing import Optional, List, Tuple
 
 
+def _clean(d: dict) -> dict:
+    """Convert datetime objects to strings and replace None with safe defaults."""
+    result = {}
+    for k, v in d.items():
+        if v is None:
+            # Apply safe defaults by field type
+            if k in ("prep_time", "cook_time", "total_time", "servings"):
+                result[k] = 0
+            elif k in ("calories_per_serving", "protein_g", "carbs_g", "fat_g"):
+                result[k] = 0.0
+            elif k in ("dietary_tags", "tags"):
+                result[k] = "{}"
+            else:
+                result[k] = ""
+        elif hasattr(v, "isoformat"):
+            result[k] = v.isoformat()
+        else:
+            result[k] = v
+    return result
+
+
 def _rows_to_dicts(rows) -> List[dict]:
-    return [dict(r) for r in rows] if rows else []
+    return [_clean(dict(r)) for r in rows] if rows else []
 
 
 def _row_to_dict(row) -> Optional[dict]:
-    return dict(row) if row else None
+    return _clean(dict(row)) if row else None
 
 
 # ----- CREATE -----

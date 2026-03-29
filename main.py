@@ -64,7 +64,10 @@ def startup():
 def health_check():
     """Health check endpoint."""
     with get_db() as conn:
-        row = conn.execute("SELECT COUNT(*) as cnt FROM recipes").fetchone()
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) as cnt FROM recipes")
+        row = cur.fetchone()
+        cur.close()
         return {"status": "healthy", "recipes_loaded": row["cnt"]}
 
 
