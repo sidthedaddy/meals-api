@@ -1,0 +1,25 @@
+# Database
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# CSV data (large file — import locally)
+*.csv
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+
+# OS
+.DS_Store
+Thumbs.db
