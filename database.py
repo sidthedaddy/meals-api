@@ -1,21 +1,21 @@
 """
-Database setup and connection management using SQLite.
-Easily swappable to PostgreSQL later by changing the connection logic.
+Database setup and connection management using PostgreSQL.
 """
 
-import sqlite3
 import os
 from contextlib import contextmanager
+import psycopg2
+import psycopg2.extras
 
-DATABASE_PATH = os.getenv("DATABASE_PATH", "meals.db")
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL environment variable is not set")
 
 
-def get_connection() -> sqlite3.Connection:
-    """Create a new database connection with optimized settings."""
-    conn = sqlite3.connect(DATABASE_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
+def get_connection():
+    """Create a new database connection."""
+    conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
     return conn
 
 
@@ -36,7 +36,8 @@ def get_db():
 def init_db():
     """Initialize database tables and indexes."""
     with get_db() as conn:
-        conn.executescript("""
+        cur = conn.cursor()
+        cur.execute("""
             CREATE TABLE IF NOT EXISTS recipes (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -59,7 +60,6 @@ def init_db():
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
-            -- Indexes for common query patterns
             CREATE INDEX IF NOT EXISTS idx_recipes_cuisine ON recipes(cuisine);
             CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
             CREATE INDEX IF NOT EXISTS idx_recipes_difficulty ON recipes(difficulty);
@@ -67,13 +67,13 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_recipes_total_time ON recipes(total_time);
             CREATE INDEX IF NOT EXISTS idx_recipes_name ON recipes(name);
 
-            -- Full-text search table for ingredient-based lookups
-            CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
-                id UNINDEXED,
-                name,
-                ingredients_display,
-                cuisine,
-                tags
-            );
+            CREATE INDEX IF NOT EXISTS idx_recipes_fts ON recipes
+                USING gin(to_tsvector('english',
+                    coalesce(name, '') || ' ' ||
+                    coalesce(ingredients_display, '') || ' ' ||
+                    coalesce(cuisine, '') || ' ' ||
+                    coalesce(tags, '')
+                ));
         """)
-        print("Database initialized successfully.")
+        cur.close()
+    print("Database initialized successfully.")

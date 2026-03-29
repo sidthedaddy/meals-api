@@ -1,5 +1,5 @@
 """
-Import recipes from CSV into the SQLite database.
+Import recipes from CSV into PostgreSQL.
 
 Usage:
     python import_csv.py <path_to_csv>
@@ -15,7 +15,6 @@ DEFAULT_CSV = "recipes_export.csv"
 
 
 def parse_int(value: str, default: int = 0) -> int:
-    """Safely parse integer from CSV value."""
     try:
         return int(float(value)) if value.strip() else default
     except (ValueError, TypeError):
@@ -23,7 +22,6 @@ def parse_int(value: str, default: int = 0) -> int:
 
 
 def parse_float(value: str, default: float = 0.0) -> float:
-    """Safely parse float from CSV value."""
     try:
         return float(value) if value.strip() else default
     except (ValueError, TypeError):
@@ -31,12 +29,10 @@ def parse_float(value: str, default: float = 0.0) -> float:
 
 
 def import_csv(csv_path: str):
-    """Import recipes from a CSV file into the database."""
     if not os.path.exists(csv_path):
         print(f"Error: File not found: {csv_path}")
         sys.exit(1)
 
-    # Initialize DB schema
     init_db()
 
     imported = 0
@@ -44,15 +40,13 @@ def import_csv(csv_path: str):
     errors = 0
 
     with get_db() as conn:
-        # Clear existing FTS data for re-import
-        conn.execute("DELETE FROM recipes_fts")
-        conn.execute("DELETE FROM recipes")
+        cur = conn.cursor()
+        cur.execute("DELETE FROM recipes")
+        cur.close()
 
         with open(csv_path, "r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
-
             batch = []
-            fts_batch = []
 
             for i, row in enumerate(reader):
                 try:
@@ -63,7 +57,7 @@ def import_csv(csv_path: str):
                         skipped += 1
                         continue
 
-                    recipe = (
+                    batch.append((
                         recipe_id,
                         name,
                         row.get("cuisine", "").strip(),
@@ -81,36 +75,23 @@ def import_csv(csv_path: str):
                         row.get("tags", "{}").strip(),
                         row.get("ingredients_display", "").strip(),
                         row.get("image_url", "").strip(),
-                    )
-                    batch.append(recipe)
-
-                    fts_batch.append((
-                        recipe_id,
-                        name,
-                        row.get("ingredients_display", "").strip(),
-                        row.get("cuisine", "").strip(),
-                        row.get("tags", "{}").strip(),
                     ))
 
-                    # Insert in batches of 1000
                     if len(batch) >= 1000:
-                        conn.executemany(
-                            """INSERT OR REPLACE INTO recipes
+                        cur = conn.cursor()
+                        cur.executemany(
+                            """INSERT INTO recipes
                             (id, name, cuisine, meal_type, difficulty, prep_time,
                              cook_time, total_time, servings, calories_per_serving,
                              protein_g, carbs_g, fat_g, dietary_tags, tags,
                              ingredients_display, image_url)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (id) DO NOTHING""",
                             batch,
                         )
-                        conn.executemany(
-                            """INSERT INTO recipes_fts (id, name, ingredients_display, cuisine, tags)
-                            VALUES (?, ?, ?, ?, ?)""",
-                            fts_batch,
-                        )
+                        cur.close()
                         imported += len(batch)
                         batch = []
-                        fts_batch = []
 
                         if imported % 10000 == 0:
                             print(f"  Imported {imported} recipes...")
@@ -120,22 +101,19 @@ def import_csv(csv_path: str):
                     if errors <= 5:
                         print(f"  Error on row {i + 1}: {e}")
 
-            # Insert remaining batch
             if batch:
-                conn.executemany(
-                    """INSERT OR REPLACE INTO recipes
+                cur = conn.cursor()
+                cur.executemany(
+                    """INSERT INTO recipes
                     (id, name, cuisine, meal_type, difficulty, prep_time,
                      cook_time, total_time, servings, calories_per_serving,
                      protein_g, carbs_g, fat_g, dietary_tags, tags,
                      ingredients_display, image_url)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING""",
                     batch,
                 )
-                conn.executemany(
-                    """INSERT INTO recipes_fts (id, name, ingredients_display, cuisine, tags)
-                    VALUES (?, ?, ?, ?, ?)""",
-                    fts_batch,
-                )
+                cur.close()
                 imported += len(batch)
 
     print(f"\nImport complete:")
